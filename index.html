@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Donor Fund Ledger</title>
+<meta name="claude:search" content="A ledger for recording donations in US dollars from people and organisations, and the money spent from them. Shows the balance, converts USD to Kenyan shillings, and supports search, editing and CSV copy. Looks like a green accounting book.">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#000;--mute:#555;--rule:#d4d4d4;--soft:#f4f4f4}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#000;--ink:#fff;--mute:#aaa;--rule:#3a3a3a;--soft:#161616}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#000;--ink:#fff;--mute:#aaa;--rule:#3a3a3a;--soft:#161616}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Helvetica Neue",Arial,sans-serif}
+header{background:#000;color:#fff;border-bottom:1px solid var(--rule);padding:calc(18px + env(safe-area-inset-top,0px)) 16px 18px}
+header div{max-width:960px;margin:auto}
+h1{margin:0;font-size:1.5rem;letter-spacing:-.01em}
+header p{margin:2px 0 0;color:#bbb;font-size:.9rem}
+main{max-width:960px;margin:auto;padding:0 16px calc(32px + env(safe-area-inset-bottom,0px))}
+h2{font-size:1.1rem;margin:0 0 14px}
+section{border-top:2px solid var(--ink);padding:14px 0 18px;margin-top:22px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+label{display:block;font-size:.85rem;font-weight:700}
+input,select,button,textarea{font:inherit;width:100%;padding:10px;border:1px solid var(--ink);border-radius:0;background:var(--bg);color:var(--ink)}
+label input,label select{margin-top:4px;font-weight:400}
+input[readonly]{background:var(--soft)}
+button{width:auto;background:var(--ink);color:var(--bg);font-weight:700;padding:10px 20px;cursor:pointer}
+button.quiet{background:none;color:var(--ink);border:0;padding:4px 6px;text-decoration:underline;font-weight:400}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.totals b{display:block;font-size:1.9rem;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+small{display:block;color:var(--mute);margin-top:4px}
+.scroll{overflow-x:auto;margin-top:12px}
+table{width:100%;border-collapse:collapse;font-size:.9rem;font-variant-numeric:tabular-nums}
+th{background:var(--ink);color:var(--bg)}
+th,td{padding:10px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--rule)}
+tbody tr:nth-child(even){background:var(--soft)}
+.num{text-align:right}
+.row{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;align-items:center}
+</style>
+</head>
+<body>
+<header><div><button type="button" id="theme" style="float:right;background:#000;color:#fff;border:0;padding:8px;line-height:0;margin-left:10px"></button><h1>Donor Fund Ledger</h1><p>Record of funds received and spent</p><div class="row"><span id="who"></span><button type="button" id="signout" hidden style="background:#fff;color:#000;border-color:#fff">Sign out</button></div></div></header>
+<main>
+
+<section id="loginsec">
+<h2 id="logintitle">Sign in</h2>
+<form id="loginform"><div class="grid">
+<label>Username<input id="lname" autocomplete="username" autocapitalize="none" required></label>
+<label>PIN (6 to 12 digits)<input id="lpin" autocomplete="off" type="password" inputmode="numeric" pattern="[0-9]{6,12}" maxlength="12" title="6 to 12 digits" required></label>
+</div><div class="row"><button id="lbtn">Sign in</button><span id="lmsg" role="status"></span></div></form>
+</section>
+
+<section class="grid totals" aria-label="Summary">
+<div>Received<b id="tin"></b><small id="kin"></small></div>
+<div>Spent<b id="tout"></b><small id="kout"></small></div>
+<div>Balance<b id="bal"></b><small id="kbal"></small></div>
+<div style="grid-column:1/-1"><strong id="pct"></strong>
+<div id="bar" role="progressbar" aria-label="Share of donations spent" aria-valuemin="0" aria-valuemax="100" style="height:22px;border:1px solid var(--ink);margin-top:6px"><div id="fill" style="height:100%;background:var(--ink);width:0"></div></div></div>
+</section>
+
+<section>
+<h2>USD to KES converter</h2>
+<div class="grid">
+<label>Amount in USD<input id="usd" type="number" min="0" step="0.01" value="100"></label>
+<label>Amount in KES<input id="kes" readonly></label>
+<label>Rate: KES per 1 USD<input id="rate" type="number" min="0.01" step="0.01"></label>
+</div>
+
+</section>
+
+<section id="insec">
+<h2 id="intitle">Add a donation</h2>
+<form id="inform"><div class="grid">
+<label>Donor name or organisation<input id="indonor" required></label>
+<label>Amount (USD)<input id="inamount" type="number" min="0.01" step="0.01" required></label>
+<label>Date<input id="indate" type="date" required></label>
+<label>Purpose or project<input id="innote" ></label>
+</div><div class="row"><button id="insave">Add donation</button><button type="button" class="quiet" id="incancel" hidden>Cancel edit</button><span id="inmsg" role="status"></span></div></form>
+</section>
+
+<section id="outsec">
+<h2 id="outtitle">Add expenditure</h2>
+<form id="outform"><div class="grid">
+<label>Paid to<input id="outdonor" required></label>
+<label>Amount (USD)<input id="outamount" type="number" min="0.01" step="0.01" required></label>
+<label>Date<input id="outdate" type="date" required></label>
+<label>Purpose or project<input id="outnote" ></label>
+</div><div class="row"><button id="outsave">Add expenditure</button><button type="button" class="quiet" id="outcancel" hidden>Cancel edit</button><span id="outmsg" role="status"></span></div></form>
+</section>
+<section id="usersec">
+<h2>Accounts</h2>
+<form id="userform"><div class="grid">
+<label>Username<input id="uname" autocomplete="off" autocapitalize="none" required></label>
+<label>New PIN<input id="upin" autocomplete="off" type="password" inputmode="numeric" pattern="[0-9]{6,12}" maxlength="12" title="6 to 12 digits" required></label>
+<label>Role<select id="urole"><option value="auditor">Auditor</option><option value="finance">Finance officer</option><option value="admin">Administrator</option></select></label>
+</div><div class="row"><button>Save account</button><span id="umsg" role="status"></span></div></form>
+<small>To reset a PIN or change a role, save the same username again.</small>
+<div class="scroll"><table><thead><tr><th>Username<th>Role<th></tr></thead><tbody id="users"></tbody></table></div>
+</section>
+<section id="ledger">
+<h2>Ledger</h2>
+<input id="search" placeholder="Search donor or purpose" aria-label="Search donor or purpose">
+<div class="scroll"><table>
+<thead><tr><th>Date<th>Donor or payee<th>Purpose<th class="num">USD<th class="num">KES<th></tr></thead>
+<tbody id="rows"></tbody>
+</table></div>
+<div class="row"><button class="quiet" id="copy">Copy as CSV</button></div>
+<textarea id="csv" hidden rows="6" style="width:100%" aria-label="CSV data"></textarea>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let data=[],rate=130.16,editing=null,confirmId=null,role='public';
+try{data=JSON.parse(localStorage.getItem('ledger'))||[];rate=+localStorage.getItem('rate')||rate}catch(e){}
+const store=()=>{try{localStorage.setItem('ledger',JSON.stringify(data));localStorage.setItem('rate',rate)}catch(e){$('inmsg').textContent=$('outmsg').textContent='This browser could not save. Copy the CSV to keep a record.'}};
+const fmt=(n,c)=>new Intl.NumberFormat('en-US',{style:'currency',currency:c}).format(n);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function render(){
+  const sum=t=>data.filter(e=>e.type===t).reduce((a,e)=>a+Math.round(e.amount*100),0)/100;
+  const i=sum('in'),o=sum('out');
+  [['tin','kin',i],['tout','kout',o],['bal','kbal',i-o]].forEach(([u,k,v])=>{$(u).textContent=fmt(v,'USD');$(k).textContent=fmt(v*rate,'KES')});
+  const pc=i>0?o/i*100:0;
+  $('pct').textContent=i>0?`Spent ${pc.toFixed(1)}% of donations (${fmt(o,'USD')} of ${fmt(i,'USD')})`:o>0?'Spending recorded with no donations':'No donations recorded yet';
+  $('fill').style.width=Math.min(pc,100)+'%';$('bar').setAttribute('aria-valuenow',Math.min(pc,100).toFixed(1));
+  $('kes').value=fmt((+$('usd').value||0)*rate,'KES');
+  const q=$('search').value.toLowerCase();
+  const list=data.filter(e=>(e.donor+' '+e.note).toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));
+  $('rows').innerHTML=list.map(e=>{const s=e.type==='out'?'−':'';return `<tr class="${e.type==='out'?'out':''}"><td>${esc(e.date)}<td>${esc(e.donor)}<td>${esc(e.note)}<td class="num">${s}${fmt(e.amount,'USD')}<td class="num">${s}${fmt(e.amount*rate,'KES')}<td>${role==='admin'?`<button class="quiet" data-edit="${e.id}">Edit</button> <button class="quiet" data-del="${e.id}">${confirmId===e.id?'Confirm delete':'Delete'}</button>`:''}`}).join('')||`<tr><td colspan="6">${data.length?'No matching entries.':'No entries yet.'}`;
+}
+function reset(t){
+  if(editing&&data.find(x=>x.id===editing)?.type===t)editing=null;
+  $(t+'form').reset();$(t+'date').value=new Date().toLocaleDateString('en-CA');
+  $(t+'title').textContent=t==='in'?'Add a donation':'Add expenditure';
+  $(t+'save').textContent=t==='in'?'Add donation':'Add expenditure';$(t+'cancel').hidden=true;
+}
+const keys=['donor','amount','date','note'];
+['in','out'].forEach(t=>{
+  $(t+'form').onsubmit=ev=>{
+    ev.preventDefault();
+    if(role!=='admin'&&role!=='finance')return;
+    const own=editing&&data.find(x=>x.id===editing)?.type===t;
+    const e={id:own?editing:String(Date.now()),type:t,donor:$(t+'donor').value.trim(),amount:+$(t+'amount').value,date:$(t+'date').value,note:$(t+'note').value.trim()};
+    if(!e.donor){$(t+'msg').textContent='Enter a name.';return}
+    const rest=data.filter(x=>x.id!==e.id);
+    const bal=rest.reduce((a,x)=>a+(x.type==='in'?1:-1)*Math.round(x.amount*100),0);
+    if(t==='out'&&Math.round(e.amount*100)>bal){$('outmsg').textContent='Not recorded. Only '+fmt(bal/100,'USD')+' is available.';return}
+    data=rest.concat(e);
+    $(t+'msg').textContent=own?'Entry updated.':'Entry added.';
+    store();reset(t);render();
+  };
+  $(t+'cancel').onclick=()=>reset(t);
+});
+$('rows').onclick=ev=>{
+  const {edit,del}=ev.target.dataset;
+  if(role!=='admin')return;
+  if(edit){const e=data.find(x=>x.id===edit),t=e.type;editing=edit;keys.forEach(k=>$(t+k).value=e[k]);$(t+'title').textContent='Edit entry';$(t+'save').textContent='Save changes';$(t+'cancel').hidden=false;$(t+'title').scrollIntoView()}
+  if(del){if(confirmId===del){data=data.filter(x=>x.id!==del);confirmId=null;if(editing===del){editing=null;reset('in');reset('out')}store()}else confirmId=del;render()}
+};
+$('usd').oninput=$('search').oninput=render;
+$('rate').value=rate;
+$('rate').oninput=()=>{const v=+$('rate').value;if(v>0){rate=v;store();render()}};
+$('copy').onclick=async()=>{
+  const cell=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+  const text=[['Date','Type','Donor','Purpose','USD','KES','Rate'],...data.map(e=>[e.date,e.type==='in'?'Received':'Spent',e.donor,e.note,e.amount,(e.amount*rate).toFixed(2),rate])].map(r=>r.map(cell).join(',')).join('\n');
+  try{await navigator.clipboard.writeText(text);$('copy').textContent='Copied'}catch(e){$('csv').hidden=false;$('csv').value=text;$('csv').select()}
+};
+let users=[],me=null,dropName=null;
+try{users=JSON.parse(localStorage.getItem('ledger-users'))||[]}catch(e){}
+const saveUsers=()=>{try{localStorage.setItem('ledger-users',JSON.stringify(users));return true}catch(e){return false}};
+const names={admin:'Administrator',finance:'Finance officer',auditor:'Auditor'};
+const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
+async function hashPin(pin,salt){
+  const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(pin),'PBKDF2',false,['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode(salt),iterations:200000},key,256));
+}
+async function makeUser(name,pin,r){const salt=hex(crypto.getRandomValues(new Uint8Array(16)));return {name,role:r,salt,hash:await hashPin(pin,salt),fails:0,until:0}}
+function renderUsers(){
+  $('users').innerHTML=users.map(u=>`<tr><td>${esc(u.name)}<td>${names[u.role]}<td>${u.name===me?.name?'You':`<button class="quiet" data-drop="${esc(u.name)}">${dropName===u.name?'Confirm remove':'Remove'}</button>`}`).join('');
+}
+function setRole(){
+  role=me?me.role:'public';editing=null;confirmId=null;dropName=null;
+  const write=role==='admin'||role==='finance',setup=!users.length;
+  $('insec').hidden=$('outsec').hidden=!write;
+  $('usersec').hidden=role!=='admin';
+  $('ledger').hidden=role==='public';
+  $('rate').readOnly=!write;
+  $('loginsec').hidden=!!me;$('signout').hidden=!me;
+  $('who').textContent=me?`Signed in as ${me.name} (${names[role]})`:'Public view';
+  $('logintitle').textContent=setup?'Create the administrator account':'Sign in';
+  $('lbtn').textContent=setup?'Create account':'Sign in';
+  $('csv').hidden=true;$('csv').value='';$('copy').textContent='Copy as CSV';
+  $('loginform').reset();$('userform').reset();$('search').value='';
+  reset('in');reset('out');$('inmsg').textContent=$('outmsg').textContent=$('umsg').textContent=$('lmsg').textContent='';renderUsers();render();
+}
+$('loginform').onsubmit=async ev=>{
+  ev.preventDefault();
+  const name=$('lname').value.trim().toLowerCase(),pin=$('lpin').value,say=t=>$('lmsg').textContent=t;
+  if(!name)return say('Enter a username.');
+  if(!window.crypto?.subtle)return say('Sign-in needs this page to be opened over https.');
+  $('lbtn').disabled=true;say('Checking…');
+  try{
+    if(!users.length){
+      const u=await makeUser(name,pin,'admin');users=[u];
+      if(!saveUsers()){users=[];return say('This browser could not save the account.')}
+      me=u;return setRole();
+    }
+    const u=users.find(x=>x.name===name);
+    if(u&&u.until>Date.now())return say('Too many wrong PINs. Try again in a few minutes.');
+    if(u&&await hashPin(pin,u.salt)===u.hash){u.fails=0;saveUsers();me=u;return setRole()}
+    if(u){u.fails++;if(u.fails>=5){u.fails=0;u.until=Date.now()+300000}saveUsers()}
+    $('lpin').value='';say('Username or PIN is wrong.');
+  }finally{$('lbtn').disabled=false}
+};
+$('userform').onsubmit=async ev=>{
+  ev.preventDefault();
+  if(role!=='admin')return;
+  const name=$('uname').value.trim().toLowerCase(),r=$('urole').value;
+  if(!name){$('umsg').textContent='Enter a username.';return}
+  if(name===me.name&&r!=='admin'){$('umsg').textContent='You cannot remove your own administrator role.';return}
+  const u=await makeUser(name,$('upin').value,r);
+  users=users.filter(x=>x.name!==name).concat(u);if(name===me.name)me=u;
+  $('umsg').textContent=saveUsers()?'Account saved.':'This browser could not save the account.';
+  $('userform').reset();renderUsers();
+};
+$('users').onclick=ev=>{
+  const n=ev.target.dataset.drop;
+  if(role!=='admin'||!n)return;
+  if(dropName===n){users=users.filter(x=>x.name!==n);dropName=null;saveUsers()}else dropName=n;
+  renderUsers();
+};
+$('signout').onclick=()=>{me=null;setRole()};
+setRole();
+const root=document.documentElement;
+function setTheme(t){root.dataset.theme=t;const label=t==='dark'?'Switch to light mode':'Switch to dark mode';
+  $('theme').setAttribute('aria-label',label);$('theme').title=label;
+  $('theme').innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">'+(t==='dark'?'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>':'<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/>')+'</svg>';}
+let saved;try{saved=localStorage.getItem('theme')}catch(e){}
+setTheme(saved||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+$('theme').onclick=()=>{const t=root.dataset.theme==='dark'?'light':'dark';setTheme(t);try{localStorage.setItem('theme',t)}catch(e){}};
+</script>
+</body>
+</html>
